@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -23,6 +24,12 @@ export class TaskRunFailedError extends Error {
   }
 }
 
+// A daemon bound to one of this machine's own addresses, such as a LAN or tailnet IP, is still local.
+export function isOwnAddress(connection: string) {
+  const host = /^\[?(.+?)\]?:\d+$/.exec(connection)?.[1];
+  return Object.values(networkInterfaces()).some((addresses) => addresses?.some(({ address }) => address === host));
+}
+
 async function localEndpoint(home: string) {
   const args = ["daemon", "status", "--home", home, "--json"];
   const options = { timeout: 8_000 };
@@ -34,7 +41,7 @@ async function localEndpoint(home: string) {
   if (typeof status.listen !== "string") throw new Error("SCHEDULE_HOST_UNAVAILABLE");
   let connection = status.listen;
   if (/^(0\.0\.0\.0|localhost):\d+$/.test(connection)) connection = connection.replace(/^[^:]+/, "127.0.0.1");
-  if (!/^(?:127\.0\.0\.1|\[::1\]):\d+$/.test(connection) &&
+  if (!/^(?:127\.0\.0\.1|\[::1\]):\d+$/.test(connection) && !isOwnAddress(connection) &&
       !(connection.startsWith("unix://") && connection.slice(7).startsWith(home + "/"))) {
     throw new Error("SCHEDULE_HOST_UNAVAILABLE");
   }

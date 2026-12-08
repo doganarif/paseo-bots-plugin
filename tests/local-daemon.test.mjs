@@ -1,9 +1,17 @@
 import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { localDaemon } from "../server/schedules.ts";
+import { isOwnAddress, localDaemon } from "../server/schedules.ts";
+
+test("daemon discovery accepts this machine's own interface addresses", () => {
+  for (const { address, family } of Object.values(networkInterfaces()).flat()) {
+    assert.ok(isOwnAddress((family === "IPv6" ? `[${address}]` : address) + ":6767"), address);
+  }
+  assert.equal(isOwnAddress("192.0.2.1:6767"), false);
+  assert.equal(isOwnAddress("unix:///tmp/paseo.sock"), false);
+});
 
 test("daemon discovery runs the Windows Paseo shim and forwards the home path", async (t) => {
   const bin = await mkdtemp(join(tmpdir(), "paseo-cli-"));
