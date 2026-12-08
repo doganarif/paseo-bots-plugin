@@ -42,12 +42,10 @@
     "@getpaseo/protocol": "0.19.1",
     "diff": "^9.0.0",
     "html-to-text": "^10.0.1",
-    "https-proxy-agent": "^7.0.6",
     "imapflow": "^2.12.2",
     "nodemailer": "^10.6.4",
     "proxy-from-env": "^2.1.0",
     "socks": "^2.8.11",
-    "socks-proxy-agent": "^8.0.5",
     "undici": "^6.29.2",
     "yaml": "^2.9.1",
     "yauzl": "3.4.0"

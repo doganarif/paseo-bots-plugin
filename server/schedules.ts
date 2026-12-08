@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
+import { isIPv6 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,9 +8,6 @@ import { isDeepStrictEqual } from "node:util";
 import { createHostClient } from "@getpaseo/client/node";
 import { execCommand } from "@getpaseo/plugin/server";
 import { validateCronExpression } from "@getpaseo/protocol/schedule/cron-expression";
-import { HttpsProxyAgent } from "https-proxy-agent";
-import { SocksProxyAgent } from "socks-proxy-agent";
-import { endpointProxy } from "./endpoint-proxy.ts";
 import type { Task, TaskAgent, TaskChange, TaskChangeReview, TaskPermissions } from "../shared/bots";
 
 type Client = ReturnType<typeof createHostClient>;
@@ -27,10 +25,16 @@ export class TaskRunFailedError extends Error {
   }
 }
 
-// A daemon bound to one of this machine's own addresses, such as a LAN or tailnet IP, is still local.
+function normalizeIp(address: string) {
+  return !address.includes("%") && isIPv6(address) ? new URL(`http://[${address}]/`).hostname : address;
+}
+
 export function isOwnAddress(connection: string) {
-  const host = /^\[?(.+?)\]?:\d+$/.exec(connection)?.[1];
-  return Object.values(networkInterfaces()).some((addresses) => addresses?.some(({ address }) => address === host));
+  const endpoint = /^(?:\[([0-9a-f:.]+)\]|([0-9.]+)):\d+$/i.exec(connection);
+  if (!endpoint) return false;
+  const host = normalizeIp(endpoint[1] ?? endpoint[2]);
+  return Object.values(networkInterfaces()).some((addresses) =>
+    addresses?.some(({ address }) => normalizeIp(address) === host));
 }
 
 async function localEndpoint(home: string) {
@@ -51,15 +55,6 @@ async function localEndpoint(home: string) {
   return connection;
 }
 
-function webSocketAgent(url: string) {
-  const { hostname, port, protocol } = new URL(url);
-  const proxy = endpointProxy(hostname.replace(/^\[|\]$/g, ""), Number(port || (protocol === "wss:" ? 443 : 80)));
-  if (!proxy) return undefined;
-  const target = new URL(proxy);
-  if (target.protocol === "http:" || target.protocol === "https:") return new HttpsProxyAgent(target);
-  return new SocksProxyAgent(target);
-}
-
 export function localDaemon(home: string) {
   let endpoint: Promise<string> | undefined;
   async function connect() {
@@ -67,10 +62,10 @@ export function localDaemon(home: string) {
     const address = endpoint;
     let client: Client | undefined;
     try {
+      // Discovery only accepts same-machine endpoints. Send local credentials directly.
       client = createHostClient(await address, {
         clientId: randomUUID(), clientType: "cli", appVersion: "0.17.5", connectTimeoutMs: 8_000,
         reconnect: { enabled: false },
-        webSocketAgent,
         localCredential: async () => (await readFile(join(home, "local-credential"), "utf8").catch(() => "")).trim() || undefined,
       });
       await client.connect();
