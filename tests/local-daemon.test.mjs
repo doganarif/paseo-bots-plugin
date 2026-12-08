@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { networkInterfaces, tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
+import os, { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isOwnAddress, localDaemon } from "../server/schedules.ts";
@@ -11,6 +12,24 @@ test("daemon discovery accepts this machine's own interface addresses", () => {
   }
   assert.equal(isOwnAddress("192.0.2.1:6767"), false);
   assert.equal(isOwnAddress("unix:///tmp/paseo.sock"), false);
+});
+
+test("daemon discovery compares equivalent spellings of local IPv6 addresses", (t) => {
+  const interfaces = t.mock.method(os, "networkInterfaces");
+  t.after(() => {
+    interfaces.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const compressed = "fd12:3456::ab";
+  const expanded = "FD12:3456:0000:0000:0000:0000:0000:00AB";
+  for (const [local, reported] of [[compressed, expanded], [expanded, compressed]]) {
+    interfaces.mock.mockImplementation(() => ({
+      test: [{ address: local, family: "IPv6" }],
+    }));
+    syncBuiltinESMExports();
+    assert.ok(isOwnAddress(`[${reported}]:6767`));
+    assert.equal(isOwnAddress("[fd12:3456::ac]:6767"), false);
+  }
 });
 
 test("daemon discovery runs the Windows Paseo shim and forwards the home path", async (t) => {
